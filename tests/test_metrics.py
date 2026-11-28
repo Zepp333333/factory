@@ -214,3 +214,94 @@ def test_coupling_json_and_its_markdown_agree_on_every_number() -> None:
     assert f"max {history['max']}\n" in markdown
     for changed in history["most_changed"]:
         assert f"| {changed['module']} | {changed['commits']} |" in markdown
+
+
+RECORD = {
+    "project": "factory",
+    "commit": "a" * 40,
+    "branch": "feature",
+    "at": "2026-11-28T12:00:00Z",
+    "origin": "human",
+    "tools": {"coverage": "7.17.0"},
+    "metrics": [
+        {"name": "coverage.line_pct", "value": 95.0, "unit": "%", "better": "higher"},
+        {"name": "tests.slowest_seconds", "value": None, "unit": "s", "better": "lower"},
+        {"name": "imports.edges", "value": 550, "unit": "count", "better": "lower"},
+        {"name": "imports.mean_ce", "value": 6.19, "unit": "ratio", "better": "lower"},
+        {"name": "imports.modules_ce_10", "value": 20, "unit": "count", "better": "lower"},
+    ],
+}
+
+
+def benchmark(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    record = tmp_path / "metrics.json"
+    record.write_text(json.dumps(RECORD))
+    result = subprocess.run(
+        [sys.executable, str(MEASURE / "benchmark.py"), *args, "--record", str(record)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    return result
+
+
+def test_benchmark_splits_the_record_by_the_way_each_metric_improves_and_drops_unknown_values(tmp_path: Path) -> None:
+    benchmark(tmp_path, "split", "--out", "bench")
+
+    higher = json.loads((tmp_path / "bench" / "higher.json").read_text())
+    lower = json.loads((tmp_path / "bench" / "lower.json").read_text())
+    assert higher == [{"name": "coverage.line_pct", "unit": "%", "value": 95.0}]
+    assert lower == [
+        {"name": "imports.edges", "unit": "count", "value": 550},
+        {"name": "imports.mean_ce", "unit": "ratio", "value": 6.19},
+        {"name": "imports.modules_ce_10", "unit": "count", "value": 20},
+    ]
+
+
+def history(*entries: tuple[str, list[dict[str, Any]]]) -> str:
+    """Returns a `data.js` of github-action-benchmark with one benchmark per entry, as two commits of `main`."""
+    data = {
+        "lastUpdate": 1,
+        "entries": {
+            name: [
+                {"commit": {"id": "0" * 40}, "date": 1, "benches": [dict(b, value=0) for b in benches]},
+                {"commit": {"id": "b" * 40}, "date": 2, "benches": benches},
+            ]
+            for name, benches in entries
+        },
+    }
+    return "window.BENCHMARK_DATA = " + json.dumps(data, indent=2)
+
+
+def test_benchmark_summary_puts_each_metric_next_to_the_last_record_of_main(tmp_path: Path) -> None:
+    (tmp_path / "data.js").write_text(
+        history(
+            ("higher", [{"name": "coverage.line_pct", "unit": "%", "value": 94.77}]),
+            (
+                "lower",
+                [
+                    {"name": "imports.edges", "unit": "count", "value": 557},
+                    {"name": "imports.mean_ce", "unit": "ratio", "value": 6.0},
+                    {"name": "imports.modules_ce_10", "unit": "count", "value": 20},
+                    {"name": "tests.slowest_seconds", "unit": "s", "value": 3.1},
+                ],
+            ),
+        )
+    )
+
+    table = benchmark(tmp_path, "summary", "--main", "data.js").stdout
+
+    assert "`aaaaaaa` next to the last record of `main` at `bbbbbbb`" in table
+    assert "| `coverage.line_pct` | 94.77 % | 95.0 % | +0.23, better |" in table
+    assert "| `imports.edges` | 557 | 550 | -7, better |" in table
+    assert "| `imports.mean_ce` | 6.0 | 6.19 | +0.19, worse |" in table
+    assert "| `imports.modules_ce_10` | 20 | 20 | 0 |" in table
+    assert "| `tests.slowest_seconds` | 3.1 s | unknown | - |" in table
+
+
+def test_benchmark_summary_without_a_history_of_main_shows_it_unknown_and_succeeds(tmp_path: Path) -> None:
+    result = benchmark(tmp_path, "summary", "--main", "missing.js")
+
+    assert "| `coverage.line_pct` | unknown | 95.0 % | - |" in result.stdout
+    assert "no record of main" in result.stderr

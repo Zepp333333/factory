@@ -8,8 +8,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a PR cancels the run of the older one, but every push to main gets a group of its own,
+# so its metrics job runs to the end and leaves its record.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'head' }}
   cancel-in-progress: true
 
 jobs:
@@ -35,3 +37,92 @@ jobs:
 
       - name: factory check
         run: make factory-check
+
+  # docs/architecture/metrics.md describes the record. On a PR the job only reports and never fails: `check` does.
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # The origin of a commit and the history part of the coupling report read the whole history and gh-pages.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      # A failed test still leaves the reports of the others, and snapshot.py gives null for a missing one.
+      - name: measure
+        continue-on-error: true
+        run: make -k measure-durations measure-coverage
+
+      - name: record
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make metrics
+
+      - name: summary
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git show origin/gh-pages:metrics/data.js > build/metrics/main.js || true
+          uv run --locked python tools/measure/benchmark.py summary \
+            --record build/metrics/metrics.json --main build/metrics/main.js >> "$GITHUB_STEP_SUMMARY"
+          uv run --locked python tools/measure/benchmark.py split \
+            --record build/metrics/metrics.json --out build/metrics/benchmark
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: metrics
+          path: build/metrics/
+
+  # Only this short job writes gh-pages, one push of main at a time, so two pushes close together both land.
+  history:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: metrics
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: metrics
+          path: build/metrics/
+
+      # github-action-benchmark only stores and draws: it compares a value only as a percent of the last one.
+      - uses: benchmark-action/github-action-benchmark@v1
+        with:
+          name: Metrics, higher is better
+          tool: customBiggerIsBetter
+          output-file-path: build/metrics/benchmark/higher.json
+          gh-pages-branch: gh-pages
+          benchmark-data-dir-path: metrics
+          github-token: ${{ github.token }}
+          auto-push: true
+          comment-on-alert: false
+          fail-on-alert: false
+
+      - uses: benchmark-action/github-action-benchmark@v1
+        with:
+          name: Metrics, lower is better
+          tool: customSmallerIsBetter
+          output-file-path: build/metrics/benchmark/lower.json
+          gh-pages-branch: gh-pages
+          benchmark-data-dir-path: metrics
+          github-token: ${{ github.token }}
+          auto-push: true
+          comment-on-alert: false
+          fail-on-alert: false

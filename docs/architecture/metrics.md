@@ -75,3 +75,21 @@ Test time is a trend, never a ratchet, because the same commit runs a third slow
 - A commit on `main` that a squash or rebase merge landed has no such subject, so the writer asks the GitHub API for the PRs of the commit, and the commit is `agent` when the head branch of one starts with `factory/`.
 - A commit pushed straight to `main` has no PR, and is `human`.
 - When the API gives no answer, or the commit is on no branch, as a detached HEAD, nothing tells, and `origin` is `null`.
+
+## History in CI
+
+The `metrics` job of `.github/workflows/ci.yml` runs next to `check`, so it spends none of the time budget of `check`.
+It checks out the whole history, because the origin of a commit and the coupling report read it,
+and runs `make -k measure-durations measure-coverage` and `make metrics`, the same targets a human runs.
+`tools/measure/benchmark.py` then turns the record into what the job stores and shows.
+
+- On every PR and push, `benchmark.py summary` writes a table of each metric next to the last record of `main` to the job summary.
+  A missing history leaves the values of `main` unknown.
+  On a PR the job never fails: `check` is the job that fails a PR.
+- On a push to `main`, `benchmark.py split` writes the metrics whose `better` is `higher` to `higher.json` and the others to `lower.json`, without the unknown values.
+  The `history` job runs `github-action-benchmark` once on each with `auto-push: true`, which appends a point to each chart in `metrics/data.js` on `gh-pages`, and GitHub Pages draws the charts at `metrics/`.
+  `github-action-benchmark` only stores and draws, because it compares a value only as a percent of the last one, which is too coarse for coverage.
+
+Every push to `main` runs in a concurrency group of its own, so a newer push never cancels the run of an older one.
+Only the short `history` job writes `gh-pages`, in the concurrency group `gh-pages`, which lets one write run at a time and queues the next instead of cancelling it.
+GitHub keeps only one pending job in a group, so of three pushes whose `history` jobs wait at the same time, the middle one loses its record.
