@@ -187,20 +187,23 @@ def test_a_failing_tool_of_code_decay_leaves_its_metrics_null_and_the_rest_of_th
     (decay / "scb-check.json").write_text("")
     (decay / "scb-check.version").unlink()
     (decay / "complexipy.json").unlink()
+    (decay / "ruff.version").write_text("")
+    (decay / "ruff.json").write_text("[]")
 
     record, warnings = snapshot(repo, fake_gh(tmp_path, "exit 1"), "--branch", "feature")
 
     found = values(record)
     assert [found[name] for name in ("scb.erosion", "scb.cog_erosion", "scb.verbosity")] == [None] * 3
     assert found["complexity.over_15"] is None and found["complexity.max"] is None
-    assert found["ruff.PLR09"] == 4 and found["coverage.line_pct"] == 95.0
-    assert record["tools"] == {"coverage": "7.17.0", "ruff": "0.17.1", "scb-check": None, "complexipy": None}
-    assert "scb-check" in warnings and "complexipy.json" in warnings
+    assert found["ruff.PLR09"] is None and found["coverage.line_pct"] == 95.0
+    assert record["tools"] == {"coverage": "7.17.0", "ruff": None, "scb-check": None, "complexipy": None}
+    assert "scb-check" in warnings and "complexipy.json" in warnings and "ruff.version" in warnings
     assert not (decay / "cognitive_over_15.json").exists()
 
 
 def test_a_tool_of_code_decay_at_another_version_than_its_pin_fails_the_record(repo: Path, tmp_path: Path) -> None:
     (repo / "build" / "metrics" / "ruff.version").write_text("ruff 0.18.0\n")
+    (repo / "build" / "metrics" / "ruff.json").write_text("")
 
     result = run_snapshot(repo, fake_gh(tmp_path, "exit 1"), "--branch", "feature")
 

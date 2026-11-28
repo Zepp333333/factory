@@ -118,7 +118,10 @@ def complexipy(path: Path) -> dict[str, Any]:
 
 def version(path: Path) -> dict[str, Any]:
     """Takes the version from the last word of what `--version` printed, as `ruff 0.17.1` or `0.2.0`."""
-    return {"version": path.read_text().split()[-1]}
+    words = path.read_text().split()
+    if not words:
+        raise ValueError("the tool printed no version")
+    return {"version": words[-1]}
 
 
 def decay_tool(
@@ -126,14 +129,14 @@ def decay_tool(
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Returns the version a tool of code decay ran at and its report, both `None` when either is missing.
 
-    Exits when the tool ran at another version than its pin.
+    Exits when the tool ran at another version than its pin, whatever its report holds.
     """
     ran = read(decay / f"{tool}.version", version)
+    if ran is not None and tool in pins and ran["version"] != pins[tool]:
+        sys.exit(f"snapshot: {tool} {ran['version']} ran, but its pin is {pins[tool]}")
     found = read(decay / report, parse)
     if ran is None or found is None:
         return None, None
-    if tool in pins and ran["version"] != pins[tool]:
-        sys.exit(f"snapshot: {tool} {ran['version']} ran, but its pin is {pins[tool]}")
     return ran["version"], found
 
 
