@@ -185,6 +185,7 @@ The Executor writes the Attempt events, the factory's own record of what the age
 Among them are the card facts, the prompt, the tool with its input, the tool's output, the last reply, the session id, the subagents and the end of a turn, in the words of no vendor, which the renderer hands to the card of a Workbench that shows one per Attempt.
 An Attempt's end writes the `AttemptStats` that the Executor folds out of the agent's stream, such as the requests (unique `message.id`, subagents included), tokens by model, tool calls and the subscription windows' utilization; a field the stream lacks is unknown, not zero.
 `factory stats` derives the metrics of Runs, Stages and Tickets from the Journal's events with one pure function and, with `--by`, compares variants by median and p90.
+With `--append` it appends the record of each finished Run that a JSON Lines file does not hold yet, once per Run.
 _Avoid_: Try, execution, session
 
 **Gate**:

@@ -112,6 +112,11 @@ Costs shown are the API price equivalent of the tokens used.
 `factory stats` says after a Run's cost where it comes from: `reported` by the agent, or `priced` by the Executor from the tokens.
 On a subscription that is not money charged, but it tells you which Stages are expensive.
 
+`factory stats --append runs.jsonl` keeps the history of Runs: it appends one JSON line per finished Run that the file does not hold yet, the record that `factory stats <run> --json` prints.
+The record names the Run, the `prompt_sha` of each Stage, its `pipeline_sha` and `factory_version`, and carries the process metrics: `first_pass_pct`, `fix_rounds_per_ticket`, `abandoned_pct` and `cost_usd_per_merged`.
+A Run that still works or was orphaned waits for a later append, so running it again never writes a Run twice.
+In this repository `make metrics-runs` appends the finished Runs of the owner's Journal to `runs.jsonl` on the branch `gh-pages`, next to the history of the metrics of `main`, and pushes it.
+
 ## Answering questions
 
 A Ticket that reaches a human Decision waits for you while the others go on.
@@ -236,6 +241,7 @@ flowchart TB
 | `factory run <spec> [--tickets 1,2]` | Starts a Run |
 | `factory status <run> [--timeline]` | Shows a Run |
 | `factory stats <run>... [--by field] [--stage name]` | Compares Runs and variants |
+| `factory stats [<run>...] --append <file>` | Appends the record of each finished Run, of every Run without `<run>`, that the file does not hold yet |
 | `factory attach <run> <ticket>` | Follows the terminal of a Ticket's latest Attempt |
 | `factory decide <run> <ticket or @run> <outcome> [--reason ...]` | Answers a waiting Decision |
 | `factory cancel <run> <ticket>` | Abandons a Ticket |

@@ -4,11 +4,13 @@ import json
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from factory.journal.journal import EventRow
+from factory.core.events import Event
+from factory.journal.journal import EventRow, Journal
 from factory.pipeline.fingerprint import LENGTH, short_hash
 from factory.views.metrics import run_metrics
 from harness import RESETS_AT, AgentScript, Harness, run_id_of, ticket_text, writes
@@ -308,3 +310,43 @@ def test_stats_by_effort_tells_attempts_that_differ_only_in_effort_apart(factory
     rows = stats(factory, *runs, "--by", "effort")["stages"]
 
     assert [(row["effort"], row["n_attempts"]) for row in rows] == [("high", 1), ("low", 1)]
+
+
+def test_stats_append_writes_each_finished_run_once_with_its_fingerprint_and_process_metrics(
+    factory: Harness, tmp_path: Path
+) -> None:
+    spec = factory.write_spec("Greeting", "Say hello.", {"t1": TICKET})
+    factory.executor.scripts["implement"] = DONE
+    first = run_id_of(factory.run(spec).out)
+    # A Run that has not finished, as one that still works, stays out of the history.
+    journal = Journal(factory.home / "factory.db", factory.clock)
+    journal.append("working", Event.RunStarted, {"spec_ref": "spec", "integration_branch": "factory/working"})
+    journal.close()
+    history = tmp_path / "gh-pages" / "runs.jsonl"
+
+    backfill = factory.cli("stats", "--append", str(history))
+
+    assert backfill.code == 0, backfill.err
+    assert backfill.out == f"factory: appended 1 Run to {history}\n"
+    [record] = [json.loads(line) for line in history.read_text().splitlines()]
+    assert record == stats(factory, first)["runs"][0]
+    assert record["run"] == first
+    prompt = factory.config / "prompts" / "implementer.md"
+    assert record["prompt_sha"] == {"implement": short_hash(prompt.read_bytes())}
+    assert HEX.fullmatch(record["pipeline_sha"])
+    assert record["factory_version"]
+    # The process metrics of the Run: one merged Ticket of $0.50 that passed its Gates in the first Round.
+    assert (record["first_pass_pct"], record["fix_rounds_per_ticket"], record["abandoned_pct"]) == (100, 0, 0)
+    assert record["cost_usd_per_merged"] == 0.5
+
+    # A second backfill appends nothing, and a backfill after a new Run appends only that one.
+    again = factory.cli("stats", "--append", str(history))
+    assert again.out == f"factory: appended 0 Runs to {history}\n"
+    factory.clock.sleep(1)
+    second = run_id_of(factory.run(spec).out)
+    factory.cli("stats", "--append", str(history))
+    assert [json.loads(line)["run"] for line in history.read_text().splitlines()] == [first, second]
+    # With run ids it appends only those, and a Run it holds stays once.
+    assert factory.cli("stats", first, "--append", str(history)).out.startswith("factory: appended 0 Runs")
+    # Without `--append`, `stats` still needs the Runs it compares.
+    assert factory.cli("stats").code == 2
