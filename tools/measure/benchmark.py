@@ -2,7 +2,8 @@
 
 - `split` writes the metrics that improve upward to `higher.json` and those that improve downward to `lower.json`,
   in the custom format of `github-action-benchmark`, which keeps a history of each on `gh-pages` and draws its charts.
-  A metric whose value is unknown has no point to draw, so it stays out.
+  A metric whose value is unknown has no point to draw, so it stays out,
+  and a side with no known value gets no file, because `github-action-benchmark` fails on an empty one.
 - `summary` prints a Markdown table of each metric next to the last record of `main`,
   which it reads from the `data.js` that `github-action-benchmark` keeps.
   A missing or unreadable history leaves the values of `main` unknown, with a warning, never a crash.
@@ -32,7 +33,8 @@ def split(record: dict[str, Any], out: Path) -> None:
             for m in record["metrics"]
             if m["better"] == better and m["value"] is not None
         ]
-        (out / f"{better}.json").write_text(json.dumps(points, indent=1) + "\n")
+        if points:
+            (out / f"{better}.json").write_text(json.dumps(points, indent=1) + "\n")
 
 
 def last_of_main(data_js: Path) -> tuple[str | None, dict[str, float]]:
@@ -50,7 +52,7 @@ def last_of_main(data_js: Path) -> tuple[str | None, dict[str, float]]:
     return commit, values
 
 
-def shown(value: float | None, unit: str) -> str:
+def with_unit(value: float | None, unit: str) -> str:
     return "unknown" if value is None else f"{value}{UNITS[unit]}"
 
 
@@ -65,7 +67,7 @@ def change(main: float | None, value: float | None, better: str) -> str:
 
 
 def summary(record: dict[str, Any], data_js: Path) -> str:
-    commit, main = last_of_main(data_js)
+    commit, of_main = last_of_main(data_js)
     against = "no record of `main`" if commit is None else f"the last record of `main` at `{commit[:7]}`"
     lines = [
         "### Metrics",
@@ -76,9 +78,9 @@ def summary(record: dict[str, Any], data_js: Path) -> str:
         "|---|---|---|---|",
     ]
     for m in record["metrics"]:
-        before = main.get(m["name"])
+        before = of_main.get(m["name"])
         lines.append(
-            f"| `{m['name']}` | {shown(before, m['unit'])} | {shown(m['value'], m['unit'])} "
+            f"| `{m['name']}` | {with_unit(before, m['unit'])} | {with_unit(m['value'], m['unit'])} "
             f"| {change(before, m['value'], m['better'])} |"
         )
     return "\n".join(lines) + "\n"

@@ -74,6 +74,10 @@ jobs:
           git show origin/gh-pages:metrics/data.js > build/metrics/main.js || true
           uv run --locked python tools/measure/benchmark.py summary \
             --record build/metrics/metrics.json --main build/metrics/main.js >> "$GITHUB_STEP_SUMMARY"
+
+      - name: split
+        if: github.event_name == 'push'
+        run: |
           uv run --locked python tools/measure/benchmark.py split \
             --record build/metrics/metrics.json --out build/metrics/benchmark
 
@@ -104,6 +108,7 @@ jobs:
 
       # github-action-benchmark only stores and draws: it compares a value only as a percent of the last one.
       - uses: benchmark-action/github-action-benchmark@v1
+        if: ${{ !cancelled() && hashFiles('build/metrics/benchmark/higher.json') != '' }}
         with:
           name: Metrics, higher is better
           tool: customBiggerIsBetter
@@ -116,6 +121,7 @@ jobs:
           fail-on-alert: false
 
       - uses: benchmark-action/github-action-benchmark@v1
+        if: ${{ !cancelled() && hashFiles('build/metrics/benchmark/lower.json') != '' }}
         with:
           name: Metrics, lower is better
           tool: customSmallerIsBetter

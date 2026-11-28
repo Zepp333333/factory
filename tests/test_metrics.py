@@ -216,7 +216,7 @@ def test_coupling_json_and_its_markdown_agree_on_every_number() -> None:
         assert f"| {changed['module']} | {changed['commits']} |" in markdown
 
 
-RECORD = {
+RECORD: dict[str, Any] = {
     "project": "factory",
     "commit": "a" * 40,
     "branch": "feature",
@@ -257,6 +257,21 @@ def test_benchmark_splits_the_record_by_the_way_each_metric_improves_and_drops_u
         {"name": "imports.mean_ce", "unit": "ratio", "value": 6.19},
         {"name": "imports.modules_ce_10", "unit": "count", "value": 20},
     ]
+
+
+def test_benchmark_split_writes_no_file_for_a_side_without_a_known_value(tmp_path: Path) -> None:
+    record = tmp_path / "metrics.json"
+    unknown = [dict(m, value=None) if m["better"] == "higher" else m for m in RECORD["metrics"]]
+    record.write_text(json.dumps(dict(RECORD, metrics=unknown)))
+
+    subprocess.run(
+        [sys.executable, str(MEASURE / "benchmark.py"), "split", "--record", str(record), "--out", "bench"],
+        cwd=tmp_path,
+        check=True,
+    )
+
+    assert not (tmp_path / "bench" / "higher.json").exists()
+    assert (tmp_path / "bench" / "lower.json").exists()
 
 
 def history(*entries: tuple[str, list[dict[str, Any]]]) -> str:
