@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -38,11 +39,11 @@ def warn(message: str) -> None:
     print(f"snapshot: {message}", file=sys.stderr)
 
 
-def read(path: Path, parse: Any) -> Any:
+def read(path: Path, parse: Callable[[Path], dict[str, Any]]) -> dict[str, Any] | None:
     """Returns what `parse` makes of the report at `path`, or `None` with a warning when it is missing or unreadable."""
     try:
         return parse(path)
-    except (OSError, ValueError, KeyError, ET.ParseError) as error:
+    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError, ET.ParseError) as error:
         warn(f"no metrics from {path}: {error}")
         return None
 
@@ -111,7 +112,11 @@ def origin(commit: str, branch: str) -> str | None:
     The head of a PR has the branch of the PR.
     A commit on `main` has the head branch of its PR in its subject when a merge commit landed it,
     and otherwise the PR that GitHub knows for it, and none when it was pushed straight to `main`.
+    A commit on no branch, as a detached HEAD, tells nothing.
     """
+    if not branch:
+        warn(f"no origin for {commit}, it is on no branch")
+        return None
     if branch != MAIN:
         return from_branch(branch)
     if match := MERGE_SUBJECT.match(git("log", "-1", "--format=%s", commit)):
@@ -126,7 +131,7 @@ def origin(commit: str, branch: str) -> str | None:
     except (OSError, subprocess.CalledProcessError) as error:
         warn(f"no origin for {commit}, GitHub gave no PR: {error}")
         return None
-    return "agent" if any(head.startswith(AGENT_BRANCH) for head in heads) else "human"
+    return "agent" if any(from_branch(head) == "agent" for head in heads) else "human"
 
 
 def current_branch() -> str:

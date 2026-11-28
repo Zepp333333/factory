@@ -41,7 +41,7 @@ def repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "Start")
+    commit(repo, "Start")
     measure = repo / "build" / "measure"
     measure.mkdir(parents=True)
     (measure / "junit.xml").write_text(JUNIT)
@@ -110,8 +110,9 @@ def test_snapshot_writes_every_metric_from_the_reports_of_its_commit(repo: Path,
         "imports.mean_ce": 6.19,
         "imports.modules_ce_10": 20,
     }
-    assert {m["name"]: m["better"] for m in record["metrics"]}["coverage.line_pct"] == "higher"
-    assert {m["name"]: m["better"] for m in record["metrics"]}["imports.edges"] == "lower"
+    better = {m["name"]: m["better"] for m in record["metrics"]}
+    assert better["coverage.line_pct"] == "higher"
+    assert better["imports.edges"] == "lower"
 
 
 def test_a_missing_report_gives_null_metrics_and_a_warning(repo: Path, tmp_path: Path) -> None:
@@ -173,6 +174,15 @@ def test_a_direct_push_to_main_is_human_and_a_commit_github_cannot_tell_has_no_o
 
     assert pushed["origin"] == "human"
     assert unknown["origin"] is None
+    assert "no origin" in warnings
+
+
+def test_a_commit_on_a_detached_head_has_no_origin(repo: Path, tmp_path: Path) -> None:
+    git(repo, "checkout", "-q", "--detach")
+
+    record, warnings = snapshot(repo, fake_gh(tmp_path, "exit 0"))
+
+    assert record["origin"] is None
     assert "no origin" in warnings
 
 

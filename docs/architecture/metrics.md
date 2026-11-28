@@ -57,7 +57,7 @@ The list always holds every metric below, so a missing report never removes a na
 | `branches.no_test` | count | lower | Branches that no test takes | `branches.json` |
 | `branches.one_test` | count | lower | Branches that exactly one test takes | `branches.json` |
 | `tests.count` | count | higher | Tests in the run, passed, failed and skipped | `junit.xml` |
-| `tests.total_seconds` | s | lower | The time of every test summed, as the time budget of `pyproject.toml` counts it | `junit.xml` |
+| `tests.total_seconds` | s | lower | The time of every test in `junit.xml` summed, contract tests included | `junit.xml` |
 | `tests.slowest_seconds` | s | lower | The time of the slowest test | `junit.xml` |
 | `imports.edges` | count | lower | Import edges between the modules of `src/factory`, as `MAX_EDGES` counts them | `coupling.py --json` |
 | `imports.mean_ce` | ratio | lower | Import edges per module, as `MAX_MEAN_CE` counts them | `coupling.py --json` |
@@ -74,4 +74,4 @@ Test time is a trend, never a ratchet, because the same commit runs a third slow
 - A commit on `main` that a merge commit landed has the head branch of its PR in its subject, as `Merge pull request #358 from Zepp333333/refactor/run-agents-registry`, and is `agent` when that branch starts with `factory/` and `human` otherwise.
 - A commit on `main` that a squash or rebase merge landed has no such subject, so the writer asks the GitHub API for the PRs of the commit, and the commit is `agent` when the head branch of one starts with `factory/`.
 - A commit pushed straight to `main` has no PR, and is `human`.
-- When the API gives no answer, nothing tells, and `origin` is `null`.
+- When the API gives no answer, or the commit is on no branch, as a detached HEAD, nothing tells, and `origin` is `null`.
