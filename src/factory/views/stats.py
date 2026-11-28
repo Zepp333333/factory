@@ -87,8 +87,18 @@ def _row(
 
 
 def run_row(run: RunMetrics) -> dict[str, Any]:
-    """Returns the numbers of one Run, with its Tickets' outcomes counted."""
+    """Returns the numbers of one Run, with its Tickets' outcomes counted and the prompt of each Stage it ran.
+
+    `cost_usd_per_merged` is what the whole Run cost per merged Ticket, so the Tickets it abandoned count in it,
+    and it is unknown when an Attempt's cost is.
+    """
     outcomes = [t.outcome for t in run.tickets]
+    merged = outcomes.count("merged")
+    abandoned = outcomes.count("abandoned")
+    prompts: dict[str, str] = {}
+    for attempt in run.attempts:
+        if attempt.prompt_sha is not None:
+            prompts.setdefault(attempt.node, attempt.prompt_sha)
     return {
         "run": run.run_id,
         "state": run.state,
@@ -96,16 +106,20 @@ def run_row(run: RunMetrics) -> dict[str, Any]:
         "cost_usd": run.cost_usd,
         "cost_unknown": run.cost_unknown,
         "cost_sources": sorted({a.cost_source for a in run.attempts if a.cost_source is not None}),
-        "tickets_merged": outcomes.count("merged"),
-        "tickets_abandoned": outcomes.count("abandoned"),
+        "tickets_merged": merged,
+        "tickets_abandoned": abandoned,
         "tickets_by_hand": sum(t.by_hand for t in run.tickets),
         "first_pass_pct": 100 * sum(t.first_pass for t in run.tickets) / len(run.tickets) if run.tickets else None,
+        "fix_rounds_per_ticket": sum(t.fix_rounds for t in run.tickets) / len(run.tickets) if run.tickets else None,
+        "abandoned_pct": 100 * abandoned / len(outcomes) if outcomes else None,
+        "cost_usd_per_merged": run.cost_usd / merged if merged and not run.cost_unknown else None,
         "slots_full_pct": None if run.slots_full_share is None else 100 * run.slots_full_share,
         "wait_blockers_s": sum(t.wait_blockers_s for t in run.tickets),
         "wait_slot_s": sum(t.wait_slot_s for t in run.tickets),
         "wait_pause_s": sum(t.wait_pause_s for t in run.tickets),
         "wait_merge_window_s": sum(t.wait_merge_window_s for t in run.tickets),
         "utilization_spent": run.utilization_spent,
+        "prompt_sha": prompts,
         "pipeline_sha": run.pipeline_sha,
         "kit_sha": run.kit_sha,
         "factory_version": run.factory_version,

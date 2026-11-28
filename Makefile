@@ -10,7 +10,7 @@ ARGS ?=
 .PHONY: help venv install lock upgrade upgrade-package add add-dev \
 	lint fix types test test-serial test-contract factory-check check \
 	measure measure-durations measure-coverage measure-profile measure-coupling metrics baseline inventory \
-	clean distclean
+	metrics-runs clean distclean
 
 help: ## Show this list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -110,6 +110,21 @@ baseline: ## Write docs/test-suite/baseline/ and the measured columns of tests/i
 
 inventory: ## Write only the measured columns of tests/inventory.csv from build/measure, and keep the baseline
 	$(RUN) python tools/measure/report.py --inventory $(MEASURE)
+
+# The history of Runs lives in runs.jsonl on gh-pages, next to the metrics of main, and only the owner's Journal has them.
+RUNS_PAGES := build/gh-pages
+
+metrics-runs: ## Append every finished Run of the Journal to runs.jsonl on gh-pages, once per Run, and push it
+	git fetch origin gh-pages
+	rm -rf $(RUNS_PAGES)
+	git worktree prune
+	git worktree add --detach $(RUNS_PAGES) FETCH_HEAD
+	$(RUN) factory stats --append $(RUNS_PAGES)/runs.jsonl
+	git -C $(RUNS_PAGES) add runs.jsonl
+	git -C $(RUNS_PAGES) diff --cached --quiet || { \
+		git -C $(RUNS_PAGES) commit -m "Append the finished Runs to runs.jsonl" && \
+		git -C $(RUNS_PAGES) push origin HEAD:gh-pages; }
+	git worktree remove --force $(RUNS_PAGES)
 
 measure-coupling: ## Print the coupling and cohesion of src/factory, from its imports and its git history
 	$(RUN) python tools/measure/coupling.py
