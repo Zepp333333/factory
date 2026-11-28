@@ -11,16 +11,20 @@ the instability I = Ce / (Ca + Ce), and the cohesion of its top-level definition
 components of the graph in which two definitions are joined when one names the other.
 A module with many components is a bag of unrelated definitions, and a module with one is one unit.
 
-Usage: `python tools/measure/coupling.py [--commits N]`, from the repository root.
+With `--json` it prints the same numbers as JSON, which `tools/measure/snapshot.py` reads.
+
+Usage: `python tools/measure/coupling.py [--commits N] [--json]`, from the repository root.
 """
 
 import argparse
 import ast
 import itertools
+import json
 import statistics
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src" / "factory"
@@ -105,39 +109,48 @@ def cohesion(tree: ast.Module) -> tuple[int, int, int]:
     return len(defs), len(sizes), sizes.count(1)
 
 
-def report_graph(modules: dict[str, list[ast.Module]], dotted: dict[str, str]) -> None:
+def graph(modules: dict[str, list[ast.Module]], dotted: dict[str, str]) -> dict[str, Any]:
+    """Returns the numbers of the import graph: its totals, a row per module, the widest imports and the packages."""
     edges = import_edges(modules, dotted)
     importers: dict[str, set[str]] = defaultdict(set)
     for source, targets in edges.items():
         for target in targets:
             importers[target].add(source)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for mod, trees in modules.items():
         ca, ce = len(importers[mod]), len(edges[mod])
-        names_in = sum(len(edges[x][mod]) for x in importers[mod])
-        names_out = sum(len(names) for names in edges[mod].values())
-        instability = f"{ce / (ca + ce):.2f}" if ca + ce else "-"
         defs, components, singletons = cohesion(trees[0]) if mod != "cli" else (0, 0, 0)
-        loc = sum(len(ast.unparse(tree).splitlines()) for tree in trees)
-        rows.append((ca + ce, mod, ca, ce, names_in, names_out, instability, defs, components, singletons, loc))
+        row: dict[str, Any] = {
+            "module": mod,
+            "ca": ca,
+            "ce": ce,
+            "names_in": sum(len(edges[x][mod]) for x in importers[mod]),
+            "names_out": sum(len(names) for names in edges[mod].values()),
+            "instability": round(ce / (ca + ce), 2) if ca + ce else None,
+            "defs": defs,
+            "components": components,
+            "singletons": singletons,
+            "loc": sum(len(ast.unparse(tree).splitlines()) for tree in trees),
+        }
+        rows.append(row)
+    rows.sort(key=lambda row: (row["ca"] + row["ce"], row["module"]), reverse=True)
     count = len(modules)
     edge_count = sum(len(targets) for targets in edges.values())
-    print("## Import graph\n")
-    density = edge_count / (count * (count - 1))
-    print(f"modules: {count}, edges: {edge_count}, density: {density:.3f}, mean Ce: {edge_count / count:.2f}\n")
-    print("| module | Ca | Ce | names in | names out | I | defs | components | singletons | loc |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
-    for row in sorted(rows, reverse=True):
-        print("| " + " | ".join(str(cell) for cell in row[1:]) + " |")
-    print("\n## Widest imports\n")
     widest = sorted(((len(names), a, b, names) for a, t in edges.items() for b, names in t.items()), reverse=True)
-    for width, a, b, names in widest[:20]:
-        print(f"- `{a}` takes {width} names from `{b}`: {', '.join(sorted(names))}")
-    report_packages(edges, dotted, count)
+    return {
+        "modules": count,
+        "edges": edge_count,
+        "density": round(edge_count / (count * (count - 1)), 3),
+        "mean_ce": round(edge_count / count, 2),
+        "modules_ce_10": sum(1 for row in rows if row["ce"] >= 10),
+        "rows": rows,
+        "widest": [{"from": a, "to": b, "names": sorted(names)} for _, a, b, names in widest[:20]],
+        "packages": packages(edges, dotted, count),
+    }
 
 
-def report_packages(edges: dict[str, dict[str, set[str]]], dotted: dict[str, str], count: int) -> None:
-    """Prints, for each package of `src/factory` but `cli`, its modules, their share of the modules of the graph,
+def packages(edges: dict[str, dict[str, set[str]]], dotted: dict[str, str], count: int) -> list[dict[str, Any]]:
+    """Returns, for each package of `src/factory` but `cli`, its modules, their share of the modules of the graph,
     and the modules outside it that they import.
 
     The last count is the Ce of the package, which `PACKAGE_CE` of `tests/test_layers.py` caps.
@@ -150,15 +163,19 @@ def report_packages(edges: dict[str, dict[str, set[str]]], dotted: dict[str, str
     members: dict[str, set[str]] = defaultdict(set)
     for mod, name in package.items():
         members[name].add(mod)
-    print("\n## Packages\n")
-    print("| package | modules | share | Ce |")
-    print("|---|---|---|---|")
+    rows: list[dict[str, Any]] = []
     for name, mods in sorted(members.items()):
         outside = {target for mod in mods for target in edges[mod] if package.get(target) != name}
-        print(f"| {name} | {len(mods)} | {len(mods) / count:.0%} | {len(outside)} |")
+        rows.append({"package": name, "modules": len(mods), "share": round(len(mods) / count, 2), "ce": len(outside)})
+    return rows
 
 
-def report_history(commits: int) -> None:
+def history(commits: int) -> dict[str, Any]:
+    """Returns how many modules each of the last `commits` commits that touch `src/factory` touched,
+    the modules they touched most and the pairs of modules they touched together most.
+
+    A history with no such commit, as in a shallow clone, has no sizes, and its median, mean, p90 and max are `None`.
+    """
     log = subprocess.run(
         ["git", "log", "--no-merges", "--name-only", "--pretty=format:@@%h", "-n", str(commits), "--", "src/factory"],
         capture_output=True,
@@ -174,32 +191,72 @@ def report_history(commits: int) -> None:
             touched[-1].add(name)
     touched = [files for files in touched if files]
     sizes = sorted(len(files) for files in touched)
-    print(f"\n## Co-change over the last {len(touched)} commits that touch `src/factory`\n")
-    p90 = sizes[int(len(sizes) * 0.9)]
-    median, mean = statistics.median(sizes), statistics.mean(sizes)
-    print(f"modules per commit: median {median}, mean {mean:.1f}, p90 {p90}, max {sizes[-1]}\n")
     counts: Counter[str] = Counter()
     pairs: Counter[tuple[str, str]] = Counter()
     for files in touched:
-        counts.update(files)
+        counts.update(sorted(files))
         pairs.update(itertools.combinations(sorted(files), 2))
+    return {
+        "commits": len(touched),
+        "median": statistics.median(sizes) if sizes else None,
+        "mean": round(statistics.mean(sizes), 1) if sizes else None,
+        "p90": sizes[int(len(sizes) * 0.9)] if sizes else None,
+        "max": sizes[-1] if sizes else None,
+        "most_changed": [{"module": name, "commits": count} for name, count in counts.most_common(15)],
+        "pairs": [
+            {"pair": [a, b], "together": count, "jaccard": round(count / (counts[a] + counts[b] - count), 2)}
+            for (a, b), count in pairs.most_common(20)
+        ],
+    }
+
+
+def cell(value: object) -> str:
+    return "-" if value is None else f"{value:.2f}" if isinstance(value, float) else str(value)
+
+
+def markdown(report: dict[str, Any]) -> None:
+    """Prints the report of `graph` and `history` as Markdown."""
+    g, h = report["graph"], report["history"]
+    print("## Import graph\n")
+    print(
+        f"modules: {g['modules']}, edges: {g['edges']}, density: {g['density']:.3f}, mean Ce: {g['mean_ce']:.2f}, "
+        f"modules with Ce ≥ 10: {g['modules_ce_10']}\n"
+    )
+    print("| module | Ca | Ce | names in | names out | I | defs | components | singletons | loc |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for row in g["rows"]:
+        print("| " + " | ".join(cell(value) for value in row.values()) + " |")
+    print("\n## Widest imports\n")
+    for wide in g["widest"]:
+        print(f"- `{wide['from']}` takes {len(wide['names'])} names from `{wide['to']}`: {', '.join(wide['names'])}")
+    print("\n## Packages\n")
+    print("| package | modules | share | Ce |")
+    print("|---|---|---|---|")
+    for row in g["packages"]:
+        print(f"| {row['package']} | {row['modules']} | {row['share']:.0%} | {row['ce']} |")
+    print(f"\n## Co-change over the last {h['commits']} commits that touch `src/factory`\n")
+    mean = "-" if h["mean"] is None else f"{h['mean']:.1f}"
+    print(f"modules per commit: median {cell(h['median'])}, mean {mean}, p90 {cell(h['p90'])}, max {cell(h['max'])}\n")
     print("| module | commits |")
     print("|---|---|")
-    for name, count in counts.most_common(15):
-        print(f"| {name} | {count} |")
+    for row in h["most_changed"]:
+        print(f"| {row['module']} | {row['commits']} |")
     print("\n| pair | together | Jaccard |")
     print("|---|---|---|")
-    for (a, b), count in pairs.most_common(20):
-        jaccard = count / (counts[a] + counts[b] - count)
-        print(f"| {a} + {b} | {count} | {jaccard:.2f} |")
+    for row in h["pairs"]:
+        print(f"| {' + '.join(row['pair'])} | {row['together']} | {row['jaccard']:.2f} |")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--commits", type=int, default=400, help="how many commits of history to read")
+    parser.add_argument("--json", action="store_true", help="print the same numbers as JSON instead of Markdown")
     args = parser.parse_args()
-    report_graph(*read_modules())
-    report_history(args.commits)
+    report = {"graph": graph(*read_modules()), "history": history(args.commits)}
+    if args.json:
+        print(json.dumps(report, indent=1))
+    else:
+        markdown(report)
 
 
 if __name__ == "__main__":
