@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory code metrics</title>
+<!--
+  The page of the metrics history on gh-pages, which the `history` job of CI copies to `metrics/` next to `data.js`.
+  `data.js` is what github-action-benchmark keeps: one entry for the metrics that improve upward and one for the others.
+  `catalog.json` gives each metric its name for people, its group, its format and its explanation.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f6f6f4;
+    --surface-1: #ffffff;
+    --border: #e4e4e0;
+    --grid: #ececea;
+    --text-primary: #191919;
+    --text-secondary: #5e5e5e;
+    --series: #257de0;
+    --series-soft: rgba(37, 125, 224, 0.10);
+    --good: #006c10;
+    --bad: #c42f30;
+    --popover: #191919;
+    --popover-text: #f4f4f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-0: #121212;
+      --surface-1: #1c1c1c;
+      --border: #2e2e2e;
+      --grid: #2a2a2a;
+      --text-primary: #efefef;
+      --text-secondary: #a3a3a3;
+      --series: #338ced;
+      --series-soft: rgba(51, 140, 237, 0.16);
+      --good: #3ccc52;
+      --bad: #f07071;
+      --popover: #f2f2f2;
+      --popover-text: #191919;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--surface-0);
+    color: var(--text-primary);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 1280px; margin: 0 auto; padding: 40px 24px 64px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 32px; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 0 0 6px; font-weight: 650; }
+  .meta { color: var(--text-secondary); font-size: 15px; margin: 0; }
+  .meta a { color: inherit; }
+  .toggle {
+    font: inherit; font-size: 15px; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+  }
+  .toggle:hover { border-color: var(--text-secondary); }
+  h2 { font-size: 22px; font-weight: 650; margin: 40px 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 16px; }
+  .card {
+    position: relative; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px 20px 12px;
+  }
+  .title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3; }
+  .info {
+    flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--text-secondary);
+    color: var(--text-secondary); background: none; font: 600 13px/1 Georgia, serif; font-style: italic;
+    cursor: help; padding: 0;
+  }
+  .info:hover, .info:focus-visible { color: var(--text-primary); border-color: var(--text-primary); outline: none; }
+  .about {
+    display: none; position: absolute; z-index: 10; left: 12px; right: 12px; top: 52px;
+    background: var(--popover); color: var(--popover-text); border-radius: 10px; padding: 14px 16px;
+    font-size: 14.5px; line-height: 1.5; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+  .about p { margin: 0 0 8px; }
+  .about dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; font-size: 13px; opacity: 0.85; }
+  .about dt { font-weight: 600; }
+  .about dd { margin: 0; }
+  .about code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .card:has(.info:hover) .about, .card:has(.info:focus-visible) .about { display: block; }
+  .value { font-size: 34px; font-weight: 600; line-height: 1.15; margin-top: 10px; }
+  .delta { font-size: 14.5px; color: var(--text-secondary); margin-top: 2px; min-height: 22px; }
+  .delta .good { color: var(--good); font-weight: 600; }
+  .delta .bad { color: var(--bad); font-weight: 600; }
+  .chart-wrap { margin-top: 10px; height: 132px; }
+  svg.chart { display: block; overflow: visible; }
+  svg.chart text { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .table { display: none; margin-top: 12px; max-height: 220px; overflow: auto; }
+  body.tables .table { display: block; }
+  body.tables .chart-wrap { display: none; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--grid); }
+  th { color: var(--text-secondary); font-weight: 500; }
+  td a { color: var(--series); text-decoration: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  td a:hover { text-decoration: underline; }
+  td:last-child, th:last-child { text-align: right; padding-right: 0; }
+  .tip {
+    position: fixed; z-index: 20; pointer-events: none; display: none; max-width: 320px;
+    background: var(--popover); color: var(--popover-text); border-radius: 8px; padding: 8px 12px;
+    font-size: 13.5px; line-height: 1.45; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  }
+  .tip b { font-size: 15px; }
+  .tip .sub { opacity: 0.75; }
+  .empty { color: var(--text-secondary); font-size: 17px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Factory code metrics</h1>
+      <p class="meta" id="meta">Loading the history...</p>
+    </div>
+    <button class="toggle" id="toggle" type="button" aria-pressed="false">Show tables</button>
+  </header>
+  <div id="groups"></div>
+</main>
+<div class="tip" id="tip" role="status"></div>
+<script src="data.js"></script>
+<script>
+"use strict";
+
+const NS = "http://www.w3.org/2000/svg";
+
+function el(tag, attrs = {}, ...children) {
+  const node = tag.startsWith("svg:") ? document.createElementNS(NS, tag.slice(4)) : document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "text") node.textContent = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) node.append(child);
+  return node;
+}
+
+// Each commit of main with the value of every metric it has, oldest first, from both entries of data.js.
+function history(data) {
+  const commits = new Map();
+  for (const runs of Object.values(data.entries)) {
+    for (const run of runs) {
+      const id = run.commit.id;
+      if (!commits.has(id)) {
+        commits.set(id, { id, url: run.commit.url, message: run.commit.message.split("\n")[0], date: run.date, values: {} });
+      }
+      for (const bench of run.benches) commits.get(id).values[bench.name] = bench.value;
+    }
+  }
+  return [...commits.values()].sort((a, b) => a.date - b.date);
+}
+
+// A share is stored as a ratio from 0 to 1 and shown as a percent, so its changes are percentage points.
+function shown(value, format) {
+  return format === "share" ? value * 100 : value;
+}
+
+// The digits after the point that each format shows by default.
+const DIGITS = { percent: 2, share: 1, seconds: 1, decimal: 2, count: 0 };
+
+// Enough digits that a step of `size` in the shown unit stays visible, so ticks and changes never round to the same text.
+function digitsFor(size, format) {
+  if (format === "count" || !(size > 0)) return DIGITS[format] ?? 0;
+  return Math.min(4, Math.max(DIGITS[format] ?? 0, Math.ceil(-Math.log10(size))));
+}
+
+function formatValue(value, format, digits = DIGITS[format] ?? 0) {
+  const v = shown(value, format);
+  switch (format) {
+    case "percent":
+    case "share": return `${v.toFixed(digits)}%`;
+    case "seconds": return v >= 60 ? `${(v / 60).toFixed(Math.max(1, digits))} min` : `${v.toFixed(v < 10 ? Math.max(2, digits) : digits)} s`;
+    case "decimal": return v.toFixed(digits);
+    default: return Math.round(v).toLocaleString("en-US");
+  }
+}
+
+function formatChange(delta, format) {
+  const size = Math.abs(shown(delta, format));
+  // A change drops the zeros its rounding leaves at the end, so 0.010 reads 0.01.
+  const text = String(Number(size.toFixed(digitsFor(size, format))));
+  switch (format) {
+    case "percent":
+    case "share": return `${text} pp`;
+    case "seconds": return `${text} s`;
+    case "decimal": return text;
+    default: return Math.round(size).toLocaleString("en-US");
+  }
+}
+
+function formatDate(ms) {
+  return new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function deltaLine(points, spec, better) {
+  const line = el("div", { class: "delta" });
+  if (points.length < 2) {
+    line.textContent = "First record, the trend starts with the next commit";
+    return line;
+  }
+  const [before, last] = points.slice(-2);
+  const delta = last.value - before.value;
+  if (delta === 0) {
+    line.textContent = "No change since the previous commit";
+    return line;
+  }
+  const improved = better === "higher" ? delta > 0 : delta < 0;
+  const mark = el("span", { class: improved ? "good" : "bad", text: `${delta > 0 ? "▲" : "▼"} ${formatChange(delta, spec.format)} ${improved ? "better" : "worse"}` });
+  line.append(mark, " than the previous commit");
+  return line;
+}
+
+// The domain of a chart hugs the data, so a change of a few tenths still shows, and never collapses to a point.
+function domain(values, format) {
+  let low = Math.min(...values);
+  let high = Math.max(...values);
+  if (low === high) {
+    const pad = Math.abs(low) * 0.05 || 1;
+    low -= pad;
+    high += pad;
+  } else {
+    const pad = (high - low) * 0.15;
+    low -= pad;
+    high += pad;
+  }
+  // No metric goes below zero, and a percent or a share never goes past its whole.
+  low = Math.max(0, low);
+  if (format === "percent") high = Math.min(100, high);
+  if (format === "share") high = Math.min(1, high);
+  return [low, high];
+}
+
+// The chart draws at the real pixel width of its card, so text and markers keep their shape, and draws again on resize.
+function chart(points, spec, tip) {
+  const wrap = el("div", { class: "chart-wrap" });
+  const draw = () => {
+    const width = wrap.clientWidth;
+    if (!width) return;
+    wrap.replaceChildren(plot(points, spec, tip, width));
+  };
+  new ResizeObserver(draw).observe(wrap);
+  return wrap;
+}
+
+function plot(points, spec, tip, width) {
+  const height = 132;
+  const left = 64;
+  const right = 10;
+  const top = 10;
+  const bottom = 10;
+  const svg = el("svg:svg", { class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img" });
+  const values = points.map((p) => p.value);
+  const [low, high] = domain(values, spec.format);
+  const tickDigits = digitsFor(shown(high - low, spec.format) * 0.35, spec.format);
+  const x = (i) => points.length === 1 ? (left + width - right) / 2 : left + (i * (width - left - right)) / (points.length - 1);
+  const y = (v) => top + ((high - v) * (height - top - bottom)) / (high - low);
+
+  for (const tick of [high - (high - low) * 0.15, (high + low) / 2, low + (high - low) * 0.15]) {
+    svg.append(el("svg:line", { x1: left, x2: width - right, y1: y(tick), y2: y(tick), stroke: "var(--grid)", "stroke-width": 1 }));
+    svg.append(el("svg:text", { x: left - 10, y: y(tick) + 4, "text-anchor": "end", text: formatValue(tick, spec.format, tickDigits) }));
+  }
+  if (points.length > 1) {
+    const path = points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.value)}`).join("");
+    svg.append(el("svg:path", { d: `${path}L${x(points.length - 1)},${height - bottom}L${x(0)},${height - bottom}Z`, fill: "var(--series-soft)", stroke: "none" }));
+    svg.append(el("svg:path", { d: path, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  }
+  const cursor = el("svg:line", { y1: top, y2: height - bottom, stroke: "var(--text-secondary)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" });
+  const dot = (i) => el("svg:circle", { cx: x(i), cy: y(points[i].value), r: 5, fill: "var(--series)", stroke: "var(--surface-1)", "stroke-width": 2 });
+  const hover = dot(0);
+  hover.setAttribute("visibility", "hidden");
+  svg.append(cursor, dot(points.length - 1), hover);
+  // A transparent rectangle over the whole plot is the hit target, much larger than the line.
+  const hit = el("svg:rect", { x: 0, y: 0, width, height, fill: "transparent" });
+  svg.append(hit);
+
+  hit.addEventListener("pointermove", (event) => {
+    const box = svg.getBoundingClientRect();
+    const at = event.clientX - box.left;
+    let i = 0;
+    for (let j = 1; j < points.length; j++) if (Math.abs(x(j) - at) < Math.abs(x(i) - at)) i = j;
+    const point = points[i];
+    cursor.setAttribute("x1", x(i));
+    cursor.setAttribute("x2", x(i));
+    cursor.setAttribute("visibility", "visible");
+    hover.setAttribute("cx", x(i));
+    hover.setAttribute("cy", y(point.value));
+    hover.setAttribute("visibility", "visible");
+    tip.replaceChildren(
+      el("b", { text: formatValue(point.value, spec.format) }), el("br"),
+      el("span", { text: `${point.commit.id.slice(0, 7)} · ${formatDate(point.commit.date)}` }), el("br"),
+      el("span", { class: "sub", text: point.commit.message }),
+    );
+    tip.style.display = "block";
+    tip.style.left = `${Math.min(event.clientX + 14, window.innerWidth - tip.offsetWidth - 8)}px`;
+    tip.style.top = `${event.clientY + 14}px`;
+    hit.style.cursor = "pointer";
+    hit.onclick = () => window.open(point.commit.url, "_blank", "noopener");
+  });
+  hit.addEventListener("pointerleave", () => {
+    cursor.setAttribute("visibility", "hidden");
+    hover.setAttribute("visibility", "hidden");
+    tip.style.display = "none";
+  });
+  svg.setAttribute("aria-label", `${spec.title}: ${points.map((p) => formatValue(p.value, spec.format)).join(", ")}`);
+  return svg;
+}
+
+function table(points, spec) {
+  const rows = points.slice().reverse().map((p) =>
+    el("tr", {},
+      el("td", {}, el("a", { href: p.commit.url, text: p.commit.id.slice(0, 7) })),
+      el("td", { text: formatDate(p.commit.date) }),
+      el("td", { text: formatValue(p.value, spec.format) })));
+  return el("div", { class: "table" },
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "Commit" }), el("th", { text: "Date" }), el("th", { text: "Value" }))), el("tbody", {}, ...rows)));
+}
+
+function card(name, spec, better, points, tip) {
+  const id = `about-${name.replace(/\W/g, "-")}`;
+  const info = el("button", { class: "info", type: "button", "aria-describedby": id, "aria-label": `About ${spec.title}`, text: "i" });
+  const about = el("div", { class: "about", id, role: "tooltip" },
+    el("p", { text: spec.about }),
+    el("dl", {},
+      el("dt", { text: "Better" }), el("dd", { text: better === "higher" ? "Higher" : "Lower" }),
+      el("dt", { text: "Metric" }), el("dd", {}, el("code", { text: name }))));
+  const last = points[points.length - 1];
+  return el("article", { class: "card" },
+    el("h3", { class: "title" }, el("span", { text: spec.title }), info),
+    about,
+    el("div", { class: "value", text: formatValue(last.value, spec.format) }),
+    deltaLine(points, spec, better),
+    chart(points, spec, tip),
+    table(points, spec));
+}
+
+async function main() {
+  const meta = document.getElementById("meta");
+  const groups = document.getElementById("groups");
+  const tip = document.getElementById("tip");
+  const toggle = document.getElementById("toggle");
+  toggle.addEventListener("click", () => {
+    const on = document.body.classList.toggle("tables");
+    toggle.textContent = on ? "Show charts" : "Show tables";
+    toggle.setAttribute("aria-pressed", String(on));
+  });
+
+  const data = window.BENCHMARK_DATA;
+  if (!data) {
+    meta.textContent = "No history yet: data.js is missing.";
+    return;
+  }
+  const catalog = await (await fetch("catalog.json", { cache: "no-cache" })).json();
+  const commits = history(data);
+  const better = {};
+  for (const runs of Object.values(data.entries)) {
+    for (const run of runs) for (const bench of run.benches) better[bench.name] = run.tool === "customBiggerIsBetter" ? "higher" : "lower";
+  }
+  const last = commits[commits.length - 1];
+  meta.replaceChildren(
+    `${commits.length} ${commits.length === 1 ? "commit" : "commits"} of main · last `,
+    el("a", { href: last.url, text: last.id.slice(0, 7) }),
+    ` on ${formatDate(last.date)} · hover the `,
+    el("i", { text: "i" }),
+    " next to a title for what a metric means");
+
+  const known = Object.keys(catalog.metrics);
+  const unknown = Object.keys(better).filter((name) => !known.includes(name)).sort();
+  const sections = [...catalog.groups, ...(unknown.length ? [{ id: "other", title: "Other" }] : [])];
+  for (const group of sections) {
+    const names = group.id === "other" ? unknown : known.filter((name) => catalog.metrics[name].group === group.id);
+    const cards = [];
+    for (const name of names) {
+      const spec = catalog.metrics[name] || { title: name, format: "decimal", about: "This metric has no entry in catalog.json yet." };
+      const points = commits.filter((c) => name in c.values).map((c) => ({ value: c.values[name], commit: c }));
+      if (points.length) cards.push(card(name, spec, better[name], points, tip));
+    }
+    if (cards.length) groups.append(el("h2", { text: group.title }), el("div", { class: "grid" }, ...cards));
+  }
+}
+
+main().catch((error) => {
+  document.getElementById("meta").textContent = `The page could not load the history: ${error.message}`;
+});
+</script>
+</body>
+</html>

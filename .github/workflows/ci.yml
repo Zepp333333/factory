@@ -132,3 +132,20 @@ jobs:
           auto-push: true
           comment-on-alert: false
           fail-on-alert: false
+
+      # The page that draws data.js lives in tools/measure/pages, so each push to main brings it up to date on gh-pages.
+      - name: page
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch origin gh-pages
+          git worktree add --detach build/gh-pages FETCH_HEAD
+          mkdir -p build/gh-pages/metrics
+          cp tools/measure/pages/index.html tools/measure/pages/catalog.json build/gh-pages/metrics/
+          cp tools/measure/pages/root.html build/gh-pages/index.html
+          cd build/gh-pages
+          git add metrics/index.html metrics/catalog.json index.html
+          git diff --cached --quiet || {
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+              commit -m "Update the metrics page from ${GITHUB_SHA::7}" &&
+            git push origin HEAD:gh-pages
+          }

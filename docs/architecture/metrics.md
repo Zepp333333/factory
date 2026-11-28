@@ -132,6 +132,20 @@ and runs `make -k measure-durations measure-coverage` and `make metrics`, the sa
 - On a push to `main`, `benchmark.py split` writes the metrics whose `better` is `higher` to `higher.json` and the others to `lower.json`, without the unknown values, and writes no file for a side without a known value.
   The `history` job runs `github-action-benchmark` once on each file there is with `auto-push: true`, which appends a point to each chart in `metrics/data.js` on `gh-pages`, and GitHub Pages draws the charts at `metrics/`.
   `github-action-benchmark` only stores and draws, because it compares a value only as a percent of the last one, which is too coarse for coverage.
+- After it, the `history` job copies the page in `tools/measure/pages/` to `gh-pages`: `index.html` and `catalog.json` to `metrics/`, and `root.html` to the root as a redirect to `metrics/`.
+  `github-action-benchmark` writes its own `index.html` only when none is there, so the page of the repository replaces it.
+
+## The page
+
+`tools/measure/pages/index.html` draws `metrics/data.js` as a card per metric, in groups, with no library.
+
+- `catalog.json` gives each metric its group, its name for people, its format and the explanation its card shows on hover.
+  A metric that is not in the catalog still gets a card, under its raw name in the group Other, and a test fails until the catalog names it.
+- A card shows the last value, its change since the previous commit as better or worse, and a chart whose scale hugs the values, so a change of a tenth still shows.
+- Hovering the chart shows the commit, the date and the subject of each point, and a click opens the commit.
+- Show tables swaps every chart for a table of its values.
+
+To look at a change of the page, copy `index.html` and `catalog.json` next to the `data.js` of `gh-pages` and serve the folder, as `python -m http.server`, because the page fetches `catalog.json`.
 
 Every push to `main` runs in a concurrency group of its own, so a newer push never cancels the run of an older one.
 Only the short `history` job writes `gh-pages`, in the concurrency group `gh-pages`, which lets one write run at a time and queues the next instead of cancelling it.
