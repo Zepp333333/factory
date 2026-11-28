@@ -8,6 +8,7 @@ make measure-durations measure-coverage metrics
 ```
 
 `tools/measure/snapshot.py` writes the record, and `tools/measure/coupling.py --json` gives it the numbers of the import graph.
+`make metrics` also runs the tools of code decay in report mode, so their findings never fail it, as [below](#code-decay) says.
 A project that is not this one, such as one on GitLab, writes the same file with its own tools, and this document is what it follows.
 
 ## Format
@@ -19,7 +20,7 @@ A project that is not this one, such as one on GitLab, writes the same file with
   "branch": "main",
   "at": "2026-11-28T12:00:00Z",
   "origin": "agent",
-  "tools": {"coverage": "7.17.0"},
+  "tools": {"coverage": "7.17.0", "ruff": "0.17.1", "scb-check": "0.2.0", "complexipy": "9.0.0"},
   "metrics": [
     {"name": "coverage.line_pct", "value": 94.77, "unit": "%", "better": "higher"},
     {"name": "imports.edges", "value": 557, "unit": "count", "better": "lower"},
@@ -62,9 +63,51 @@ The list always holds every metric below, so a missing report never removes a na
 | `imports.edges` | count | lower | Import edges between the modules of `src/factory`, as `MAX_EDGES` counts them | `coupling.py --json` |
 | `imports.mean_ce` | ratio | lower | Import edges per module, as `MAX_MEAN_CE` counts them | `coupling.py --json` |
 | `imports.modules_ce_10` | count | lower | Modules that import 10 or more modules | `coupling.py --json` |
+| `ruff.C90` | count | lower | Functions of `src/` over the cyclomatic complexity of mccabe, `C901` | `ruff.json` |
+| `ruff.PLR09` | count | lower | Violations of the `PLR09` design limits in `src/`: arguments, branches, returns, statements | `ruff.json` |
+| `ruff.S` | count | lower | Violations of the bandit security rules in `src/` | `ruff.json` |
+| `ruff.ERA` | count | lower | Commented-out code in `src/` | `ruff.json` |
+| `ruff.PERF` | count | lower | Violations of the perflint rules in `src/` | `ruff.json` |
+| `ruff.RET` | count | lower | Violations of the return rules in `src/` | `ruff.json` |
+| `scb.erosion` | ratio | lower | Share of the function mass of `src/` in functions of cyclomatic complexity over 10 | `scb-check.json` |
+| `scb.cog_erosion` | ratio | lower | Share of the function mass of `src/` in functions of cognitive complexity over 10 | `scb-check.json` |
+| `scb.verbosity` | ratio | lower | Share of the lines of `src/` that clones or slop rules flag | `scb-check.json` |
+| `complexity.over_15` | count | lower | Functions of `src/` with a cognitive complexity over 15 | `complexipy.json` |
+| `complexity.max` | count | lower | The highest cognitive complexity of a function of `src/` | `complexipy.json` |
 
 The import graph counts the `cli` package as one module, as `tests/test_layers.py` does.
 Test time is a trend, never a ratchet, because the same commit runs a third slower or faster from one runner to another.
+
+## Code decay
+
+`make metrics` runs three tools on `src/` at the versions the Makefile pins, and the record names each in `tools`.
+
+| Tool | Version | Command | Report |
+|---|---|---|---|
+| ruff | `RUFF_VERSION`, from `uv.lock` | `ruff check src/ --select C90,PLR09,S,ERA,PERF,RET --exit-zero --statistics --output-format json` | `ruff.json` |
+| scb-check | `SCB_CHECK_VERSION` | `uv tool run scb-check@<pin> check src/ --report` | `scb-check.json` |
+| complexipy | `COMPLEXIPY_VERSION` | `uv tool run complexipy@<pin> src/ --output-format json` | `complexipy.json` |
+
+The reports land in `build/metrics/`, each with what its tool printed for `--version` in `NAME.version`.
+The extended ruff rules stay out of `pyproject.toml`, so `make lint` does not change.
+Ruff runs from `uv.lock`, as `make lint` does, so a lock that moves it fails `make metrics` until its pin moves too.
+
+- A tool that ran at another version than its pin fails `make metrics` and writes no record, because its numbers would not compare with those of the history.
+- A tool that fails, or a report that is missing or unreadable, leaves the metrics of that tool and its version in `tools` `null`, and the rest of the record intact.
+- `ruff.<rule>` sums the violations of every code under the rule, and is 0 when ruff finds none.
+
+`make metrics` also writes `build/metrics/cognitive_over_15.json`, which the Gate of CodeQuality 2 reads:
+
+```json
+{
+  "threshold": 15,
+  "functions": [{"path": "src/factory/views/run_view.py", "function": "waits", "line": 240, "complexity": 32}],
+  "max_by_module": {"src/factory/views/run_view.py": 32}
+}
+```
+
+`functions` holds every function over 15, the most complex first, and `max_by_module` the highest cognitive complexity of each file.
+A failing complexipy writes no such file.
 
 ## Origin
 

@@ -30,6 +30,32 @@ BRANCHES = {"branches": 80, "taken": 62, "taken_by_one_test": 9}
 
 COUPLING = {"graph": {"edges": 557, "mean_ce": 6.19, "modules_ce_10": 20}}
 
+RUFF = [
+    {"code": "S101", "name": "assert", "count": 3},
+    {"code": "S603", "name": "subprocess-without-shell-equals-true", "count": 2},
+    {"code": "PLR0913", "name": "too-many-arguments", "count": 4},
+    {"code": "C901", "name": "complex-structure", "count": 1},
+    {"code": "RET505", "name": "superfluous-else-return", "count": 5},
+]
+
+SCB_CHECK = {"verbosity": 0.020650426, "erosion": 0.335784281, "cog_erosion": 0.508193789, "files_scanned": 2}
+
+
+def function(path: str, name: str, complexity: int) -> dict[str, Any]:
+    return {"complexity": complexity, "path": path, "function_name": name, "line_start": 1, "line_end": 9}
+
+
+COMPLEXIPY = [
+    function("src/factory/a.py", "Run::start", 16),
+    function("src/factory/a.py", "helper", 3),
+    function("src/factory/b.py", "edge", 15),
+    function("src/factory/b.py", "waits", 20),
+]
+
+VERSIONS = {"ruff": "ruff 0.17.1", "scb-check": "0.2.0", "complexipy": "complexipy 9.0.0"}
+
+PINS = ["--pin", "ruff=0.17.1", "--pin", "scb-check=0.2.0", "--pin", "complexipy=9.0.0"]
+
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
@@ -48,6 +74,13 @@ def repo(tmp_path: Path) -> Path:
     (measure / "coverage.json").write_text(json.dumps(COVERAGE))
     (measure / "branches.json").write_text(json.dumps(BRANCHES))
     (repo / "build" / "coupling.json").write_text(json.dumps(COUPLING))
+    decay = repo / "build" / "metrics"
+    decay.mkdir()
+    (decay / "ruff.json").write_text(json.dumps(RUFF))
+    (decay / "scb-check.json").write_text(json.dumps(SCB_CHECK))
+    (decay / "complexipy.json").write_text(json.dumps(COMPLEXIPY))
+    for tool, version in VERSIONS.items():
+        (decay / f"{tool}.version").write_text(version + "\n")
     return repo
 
 
@@ -66,8 +99,8 @@ def fake_gh(tmp_path: Path, script: str) -> dict[str, str]:
     return {"PATH": path, "HOME": str(tmp_path)}
 
 
-def snapshot(repo: Path, env: dict[str, str], *args: str) -> tuple[dict[str, Any], str]:
-    result = subprocess.run(
+def run_snapshot(repo: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [
             sys.executable,
             str(MEASURE / "snapshot.py"),
@@ -75,6 +108,9 @@ def snapshot(repo: Path, env: dict[str, str], *args: str) -> tuple[dict[str, Any
             "build/measure",
             "--coupling",
             "build/coupling.json",
+            "--decay",
+            "build/metrics",
+            *PINS,
         ]
         + ["--out", "build/metrics/metrics.json", *args],
         cwd=repo,
@@ -82,6 +118,10 @@ def snapshot(repo: Path, env: dict[str, str], *args: str) -> tuple[dict[str, Any
         capture_output=True,
         text=True,
     )
+
+
+def snapshot(repo: Path, env: dict[str, str], *args: str) -> tuple[dict[str, Any], str]:
+    result = run_snapshot(repo, env, *args)
     assert result.returncode == 0, result.stderr
     return json.loads((repo / "build" / "metrics" / "metrics.json").read_text()), result.stderr
 
@@ -97,7 +137,7 @@ def test_snapshot_writes_every_metric_from_the_reports_of_its_commit(repo: Path,
     assert record["commit"] == git(repo, "rev-parse", "HEAD")
     assert record["branch"] == "feature"
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", record["at"])
-    assert record["tools"] == {"coverage": "7.17.0"}
+    assert record["tools"] == {"coverage": "7.17.0", "ruff": "0.17.1", "scb-check": "0.2.0", "complexipy": "9.0.0"}
     assert values(record) == {
         "coverage.line_pct": 95.0,
         "coverage.branch_pct": 75.0,
@@ -109,6 +149,17 @@ def test_snapshot_writes_every_metric_from_the_reports_of_its_commit(repo: Path,
         "imports.edges": 557,
         "imports.mean_ce": 6.19,
         "imports.modules_ce_10": 20,
+        "ruff.C90": 1,
+        "ruff.PLR09": 4,
+        "ruff.S": 5,
+        "ruff.ERA": 0,
+        "ruff.PERF": 0,
+        "ruff.RET": 5,
+        "scb.erosion": 0.3358,
+        "scb.cog_erosion": 0.5082,
+        "scb.verbosity": 0.0207,
+        "complexity.over_15": 2,
+        "complexity.max": 20,
     }
     better = {m["name"]: m["better"] for m in record["metrics"]}
     assert better["coverage.line_pct"] == "higher"
@@ -125,8 +176,51 @@ def test_a_missing_report_gives_null_metrics_and_a_warning(repo: Path, tmp_path:
     assert found["coverage.line_pct"] is None and found["coverage.branch_pct"] is None
     assert found["tests.count"] is None and found["tests.slowest_seconds"] is None
     assert found["branches.no_test"] == 18
-    assert record["tools"] == {"coverage": None}
+    assert record["tools"]["coverage"] is None
     assert "coverage.json" in warnings and "junit.xml" in warnings
+
+
+def test_a_failing_tool_of_code_decay_leaves_its_metrics_null_and_the_rest_of_the_record_intact(
+    repo: Path, tmp_path: Path
+) -> None:
+    decay = repo / "build" / "metrics"
+    (decay / "scb-check.json").write_text("")
+    (decay / "scb-check.version").unlink()
+    (decay / "complexipy.json").unlink()
+
+    record, warnings = snapshot(repo, fake_gh(tmp_path, "exit 1"), "--branch", "feature")
+
+    found = values(record)
+    assert [found[name] for name in ("scb.erosion", "scb.cog_erosion", "scb.verbosity")] == [None] * 3
+    assert found["complexity.over_15"] is None and found["complexity.max"] is None
+    assert found["ruff.PLR09"] == 4 and found["coverage.line_pct"] == 95.0
+    assert record["tools"] == {"coverage": "7.17.0", "ruff": "0.17.1", "scb-check": None, "complexipy": None}
+    assert "scb-check" in warnings and "complexipy.json" in warnings
+    assert not (decay / "cognitive_over_15.json").exists()
+
+
+def test_a_tool_of_code_decay_at_another_version_than_its_pin_fails_the_record(repo: Path, tmp_path: Path) -> None:
+    (repo / "build" / "metrics" / "ruff.version").write_text("ruff 0.18.0\n")
+
+    result = run_snapshot(repo, fake_gh(tmp_path, "exit 1"), "--branch", "feature")
+
+    assert result.returncode != 0
+    assert "ruff 0.18.0" in result.stderr and "0.17.1" in result.stderr
+    assert not (repo / "build" / "metrics" / "metrics.json").exists()
+
+
+def test_the_functions_over_15_and_the_maximum_by_module_land_next_to_the_record(repo: Path, tmp_path: Path) -> None:
+    snapshot(repo, fake_gh(tmp_path, "exit 1"), "--branch", "feature")
+
+    over = json.loads((repo / "build" / "metrics" / "cognitive_over_15.json").read_text())
+    assert over == {
+        "threshold": 15,
+        "functions": [
+            {"path": "src/factory/b.py", "function": "waits", "line": 1, "complexity": 20},
+            {"path": "src/factory/a.py", "function": "Run::start", "line": 1, "complexity": 16},
+        ],
+        "max_by_module": {"src/factory/a.py": 16, "src/factory/b.py": 20},
+    }
 
 
 @pytest.mark.parametrize(
