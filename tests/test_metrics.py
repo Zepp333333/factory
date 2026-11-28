@@ -166,6 +166,18 @@ def test_snapshot_writes_every_metric_from_the_reports_of_its_commit(repo: Path,
     assert better["imports.edges"] == "lower"
 
 
+def test_the_page_catalog_names_every_metric_of_the_record_in_one_of_its_groups(repo: Path, tmp_path: Path) -> None:
+    record, _ = snapshot(repo, fake_gh(tmp_path, "exit 1"), "--branch", "feature")
+    catalog = json.loads((MEASURE / "pages" / "catalog.json").read_text())
+
+    groups = {group["id"] for group in catalog["groups"]}
+    assert set(catalog["metrics"]) == {m["name"] for m in record["metrics"]}
+    for spec in catalog["metrics"].values():
+        assert spec["group"] in groups
+        assert spec["format"] in {"percent", "share", "seconds", "decimal", "count"}
+        assert spec["title"] and spec["about"]
+
+
 def test_a_missing_report_gives_null_metrics_and_a_warning(repo: Path, tmp_path: Path) -> None:
     (repo / "build" / "measure" / "coverage.json").unlink()
     (repo / "build" / "measure" / "junit.xml").write_text("<testsuites>")
