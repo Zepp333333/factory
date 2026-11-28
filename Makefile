@@ -9,7 +9,8 @@ ARGS ?=
 
 .PHONY: help venv install lock upgrade upgrade-package add add-dev \
 	lint fix types test test-serial test-contract factory-check check \
-	measure measure-durations measure-coverage measure-profile baseline inventory clean distclean
+	measure measure-durations measure-coverage measure-profile measure-coupling metrics baseline inventory \
+	clean distclean
 
 help: ## Show this list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -112,6 +113,15 @@ inventory: ## Write only the measured columns of tests/inventory.csv from build/
 
 measure-coupling: ## Print the coupling and cohesion of src/factory, from its imports and its git history
 	$(RUN) python tools/measure/coupling.py
+
+# docs/architecture/metrics.md describes the record and each of its metrics.
+METRICS := build/metrics
+
+metrics: ## Write build/metrics/metrics.json from the reports of measure-durations, measure-coverage and the coupling
+	mkdir -p $(METRICS)
+	$(RUN) python tools/measure/coupling.py --json > $(METRICS)/coupling.json
+	$(RUN) python tools/measure/snapshot.py --measure $(MEASURE) --coupling $(METRICS)/coupling.json \
+		--out $(METRICS)/metrics.json
 
 # Cleanup
 
