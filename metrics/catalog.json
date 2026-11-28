@@ -1,0 +1,136 @@
+{
+ "groups": [
+  {"id": "tests", "title": "Tests and coverage"},
+  {"id": "architecture", "title": "Architecture"},
+  {"id": "complexity", "title": "Complexity and decay"},
+  {"id": "lint", "title": "Lint findings"}
+ ],
+ "metrics": {
+  "coverage.line_pct": {
+   "group": "tests",
+   "title": "Line coverage",
+   "format": "percent",
+   "about": "The share of the statements of src/factory that at least one test runs. A line that no test runs can break without any test noticing. Coverage shows that a test reaches a line, not that it checks the result, so read it next to the branches only one test guards."
+  },
+  "coverage.branch_pct": {
+   "group": "tests",
+   "title": "Branch coverage",
+   "format": "percent",
+   "about": "The share of the branches of src/factory that tests take. A branch is one way out of an if, a loop or a match. It is stricter than line coverage, because a line can run while one of its branches never does."
+  },
+  "branches.no_test": {
+   "group": "tests",
+   "title": "Branches no test takes",
+   "format": "count",
+   "about": "Branches of src/factory that no test takes. Each is a path through the code that can change behaviour without a failing test."
+  },
+  "branches.one_test": {
+   "group": "tests",
+   "title": "Branches only one test guards",
+   "format": "count",
+   "about": "Branches that exactly one test takes. Deleting or weakening that one test leaves the branch unguarded, so a high number means the suite is thin even where coverage looks good. It is a cheap stand-in for mutation testing."
+  },
+  "tests.count": {
+   "group": "tests",
+   "title": "Number of tests",
+   "format": "count",
+   "about": "Every test in the run, whether it passed, failed or was skipped. More is not better on its own, but a sudden drop usually means tests were deleted or stopped being collected."
+  },
+  "tests.total_seconds": {
+   "group": "tests",
+   "title": "Total test time",
+   "format": "seconds",
+   "about": "The time of every test summed, as the coverage-free run measures it. Tests run in parallel, so the wall time of CI is much shorter. The same commit runs up to a third faster or slower from one CI runner to another, so read the trend, not one step."
+  },
+  "tests.slowest_seconds": {
+   "group": "tests",
+   "title": "Slowest test",
+   "format": "seconds",
+   "about": "The time of the single slowest test. One slow test holds a parallel worker, so it sets a floor under the wall time of the whole suite. Like all test times, it varies between CI runners."
+  },
+  "imports.edges": {
+   "group": "architecture",
+   "title": "Imports between modules",
+   "format": "count",
+   "about": "How many module-to-module imports src/factory has, counting the cli package as one module. Fewer imports mean a change in one module reaches fewer others. tests/test_layers.py caps it as MAX_EDGES."
+  },
+  "imports.mean_ce": {
+   "group": "architecture",
+   "title": "Imports per module, on average",
+   "format": "decimal",
+   "about": "The average number of other modules a module of src/factory imports, its efferent coupling (Ce). A module that imports many others breaks when any of them changes. tests/test_layers.py caps it as MAX_MEAN_CE."
+  },
+  "imports.modules_ce_10": {
+   "group": "architecture",
+   "title": "Modules that import 10 or more",
+   "format": "count",
+   "about": "Modules of src/factory that import ten or more other modules. These are the hubs where a feature tends to spread across the codebase, and the first place to look for a missing seam."
+  },
+  "scb.erosion": {
+   "group": "complexity",
+   "title": "Code in branchy functions",
+   "format": "share",
+   "about": "Erosion, as scb-check measures it: the share of all function code in src/ that sits in functions with a cyclomatic complexity over 10. It rises when agents keep adding cases to the same few functions instead of splitting them, the main way agent code decays."
+  },
+  "scb.cog_erosion": {
+   "group": "complexity",
+   "title": "Code in hard-to-read functions",
+   "format": "share",
+   "about": "Cognitive erosion, as scb-check measures it: the share of all function code in src/ that sits in functions with a cognitive complexity over 10. Cognitive complexity counts how hard a function is to follow, with nesting weighing more than a flat list of cases."
+  },
+  "scb.verbosity": {
+   "group": "complexity",
+   "title": "Duplicated or sloppy lines",
+   "format": "share",
+   "about": "Verbosity, as scb-check measures it: the share of lines in src/ that its clone detector or its slop rules flag, such as copy-pasted blocks, redundant checks and needless wrappers."
+  },
+  "complexity.over_15": {
+   "group": "complexity",
+   "title": "Functions too hard to read",
+   "format": "count",
+   "about": "Functions in src/ with a cognitive complexity over 15, as complexipy measures it. Above 15 a reader can no longer hold the function in their head. The list of these functions is in cognitive_over_15.json of each CI run."
+  },
+  "complexity.max": {
+   "group": "complexity",
+   "title": "Hardest function to read",
+   "format": "count",
+   "about": "The highest cognitive complexity of any single function in src/. It shows whether the worst function is still growing."
+  },
+  "ruff.C90": {
+   "group": "lint",
+   "title": "Functions with too many paths",
+   "format": "count",
+   "about": "Functions in src/ over the mccabe cyclomatic complexity limit, ruff rule C901. Each extra if, loop or except adds a path that a test has to cover."
+  },
+  "ruff.PLR09": {
+   "group": "lint",
+   "title": "Oversized functions",
+   "format": "count",
+   "about": "Functions in src/ over the pylint design limits, ruff rules PLR09: too many arguments, branches, return statements or statements in one function."
+  },
+  "ruff.S": {
+   "group": "lint",
+   "title": "Security warnings",
+   "format": "count",
+   "about": "Findings of the bandit security rules in src/, ruff rules S: subprocess calls with a shell, hard-coded secrets, unsafe temp files, asserts used as checks and the like. Many are harmless in context, so watch new ones."
+  },
+  "ruff.ERA": {
+   "group": "lint",
+   "title": "Commented-out code",
+   "format": "count",
+   "about": "Blocks of commented-out code in src/, ruff rule ERA001. Git keeps old code, so a commented-out block only misleads the next reader."
+  },
+  "ruff.PERF": {
+   "group": "lint",
+   "title": "Performance anti-patterns",
+   "format": "count",
+   "about": "Findings of the perflint rules in src/, ruff rules PERF, such as building a list with append in a loop where a comprehension would do, or a try-except inside a hot loop."
+  },
+  "ruff.RET": {
+   "group": "lint",
+   "title": "Awkward returns",
+   "format": "count",
+   "about": "Findings of the return rules in src/, ruff rules RET, such as an else after a return, or assigning a variable only to return it on the next line."
+  }
+ }
+}
