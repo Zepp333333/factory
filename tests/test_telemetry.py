@@ -350,3 +350,10 @@ def test_stats_append_writes_each_finished_run_once_with_its_fingerprint_and_pro
     assert factory.cli("stats", first, "--append", str(history)).out.startswith("factory: appended 0 Runs")
     # Without `--append`, `stats` still needs the Runs it compares.
     assert factory.cli("stats").code == 2
+    # A line that is not the record of a Run stops the append with a message, and the file stays as it was.
+    history.write_text(history.read_text() + "not json\n")
+    held = history.read_text()
+    broken = factory.cli("stats", "--append", str(history))
+    assert broken.code == 2
+    assert broken.err.startswith(f"factory: {history} holds a line that is not the record of a Run: ")
+    assert history.read_text() == held

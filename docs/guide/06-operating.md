@@ -116,6 +116,7 @@ On a subscription that is not money charged, but it tells you which Stages are e
 The record names the Run, the `prompt_sha` of each Stage, its `pipeline_sha` and `factory_version`, and carries the process metrics: `first_pass_pct`, `fix_rounds_per_ticket`, `abandoned_pct` and `cost_usd_per_merged`.
 A Run that still works or was orphaned waits for a later append, so running it again never writes a Run twice.
 In this repository `make metrics-runs` appends the finished Runs of the owner's Journal to `runs.jsonl` on the branch `gh-pages`, next to the history of the metrics of `main`, and pushes it.
+It needs the branch `gh-pages` on `origin`, and when its push is rejected because the branch moved, running it again is safe, since it appends only the Runs the file does not hold.
 
 ## Answering questions
 

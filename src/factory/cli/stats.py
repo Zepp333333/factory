@@ -52,7 +52,11 @@ def _append(journal: Journal, run_ids: list[str], path: Path) -> int:
     A Run that works or was orphaned has no `finished_at` yet, and it lands with the backfill after it finishes.
     """
     lines = path.read_text().splitlines() if path.exists() else []
-    held = {json.loads(line)["run"] for line in lines if line.strip()}
+    try:
+        held = {json.loads(line)["run"] for line in lines if line.strip()}
+    except (json.JSONDecodeError, KeyError, TypeError) as error:
+        print(f"factory: {path} holds a line that is not the record of a Run: {error}", file=sys.stderr)
+        return 2
     finished = [
         run_id
         for run_id in run_ids
